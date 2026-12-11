@@ -1,24 +1,21 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
-    <link rel="manifest" href="/manifest.json">
-<link rel="apple-touch-icon" href="/icon.png">
-<link rel="icon" type="image/png" href="/icon.png">
-    
-    <!-- PWA 웹앱 설정 -->
-    <link rel="manifest" href="manifest.json">
-    <link rel="apple-touch-icon" href="https://raw.githubusercontent.com/1472pr-ship-it/music/main/icon.png">
-    <link rel="icon" href="https://raw.githubusercontent.com/1472pr-ship-it/music/main/icon.png">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#4a253b">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     
+    <!-- PWA 웹앱 및 홈 화면 바로가기 아이콘 설정 -->
+    <link rel="manifest" href="/manifest.json">
+    <link rel="apple-touch-icon" href="/icon.png">
+    <link rel="icon" type="image/png" href="/icon.png">
+    
     <!-- 오픈 그래프 태그 -->
     <meta property="og:type" content="website">
     <meta property="og:title" content="명인 명연주 모음실">
     <meta property="og:description" content="🍂 스승님, 선후배, 명인들의 혼이 담긴 정통 연주 연구 공간">
-    <meta property="og:image" content="https://raw.githubusercontent.com/1472pr-ship-it/music/main/icon.png">
+    <meta property="og:image" content="https://suhamo.com/icon.png">
     <meta property="og:url" content="https://suhamo.com/master">
     
     <!-- 🔒 다른 게시판과 동일한 수강생 공용 접속 권한 제어 -->
@@ -556,6 +553,8 @@
 <script>
     const CLOUDFLARE_DOMAIN = "https://pub-3d4a1704561a4f5395902cf81530c3c0.r2.dev"; 
     let masterPlaylist = [];
+    const urlParams = new URLSearchParams(window.location.search);
+    const targetSongNo = urlParams.get('n'); // 주소창의 ?n=곡번호 추출
 
     async function loadSongs() {
         try {
@@ -583,6 +582,11 @@
                 };
             });
             applyFilters();
+
+            // 주소창에 ?n=258 처럼 특정 곡 번호가 들어온 경우 해당 곡 자동 세팅
+            if (targetSongNo) {
+                playSingle(targetSongNo);
+            }
         } catch (error) {
             console.error("연주 데이터 로드 실패:", error);
         }
@@ -614,8 +618,6 @@
     audioPlayer.addEventListener('ended', () => nowPlayingTitle.classList.remove('playing'));
 
     loadSongs();
-    document.addEventListener('DOMContentLoaded', loadSongs);
-    window.onload = function() { loadSongs(); };
 
     function truncateTitle(title) {
         if (title && title.length > 16) return title.substring(0, 16) + '...';
@@ -631,245 +633,13 @@
     window.onresize = function() { renderPlaylist(); };
 
     function setMainCategory(categoryName, btn) {
+        // 다른 카테고리 버튼을 누르면 URL의 ?n= 제한을 해제하여 전체 목록 탐색 가능하게 전환
+        if (window.location.search.includes('n=')) {
+            window.history.replaceState({}, '', window.location.pathname);
+        }
         document.querySelectorAll('.btn-main').forEach(b => b.classList.remove('active'));
         if (btn) btn.classList.add('active');
         currentMainFilter = categoryName;
         currentPage = 1;
         applyFilters();
     }
-
-    function setMoodCategory(moodName, btn) {
-        document.querySelectorAll('.btn-sub').forEach(b => b.classList.remove('active'));
-        if (btn) btn.classList.add('active');
-        currentMoodFilter = moodName;
-        currentPage = 1;
-        applyFilters();
-    }
-
-    function applyFilters() {
-        const chkAll = document.getElementById('chk-all');
-        if (chkAll) chkAll.checked = false;
-
-        const searchQuery = document.getElementById('search-input').value.trim().toLowerCase();
-        const divVal = document.getElementById('div-select').value;
-        const sortVal = document.getElementById('sort-select').value;
-
-        currentFilteredPlaylist = masterPlaylist.filter(song => {
-            const matchMain = (currentMainFilter === '전체') || (song.mainCategory === currentMainFilter);
-            const matchMood = (currentMoodFilter === '전체') || (song.mood === currentMoodFilter);
-            const matchDiv = (divVal === '전체') || (song.division === divVal);
-            const matchSearch = song.title.toLowerCase().includes(searchQuery) || song.division.toLowerCase().includes(searchQuery);
-            return matchMain && matchMood && matchDiv && matchSearch;
-        });
-
-        currentFilteredPlaylist.sort((a, b) => {
-            if (sortVal === 'latest') return Number(b.id) - Number(a.id);
-            if (sortVal === 'name') return a.title.localeCompare(b.title, 'ko');
-            if (sortVal === 'views') return b.views - a.views;
-        });
-        renderPlaylist();
-    }
-
-    let checkedSongIds = new Set();
-    function updateCheckedSet() {
-        document.querySelectorAll('.song-chk').forEach(chk => {
-            const val = chk.value;
-            if (chk.checked) checkedSongIds.add(val);
-            else checkedSongIds.delete(val);
-        });
-    }
-
-    function renderPlaylist() {
-        updateCheckedSet();
-        const tbody = document.getElementById('playlist-body');
-        tbody.innerHTML = '';
-        const totalItems = currentFilteredPlaylist.length;
-        document.getElementById('total-count').innerText = `총 ${totalItems}곡`;
-
-        if (totalItems === 0) {
-            const isMobile = window.innerWidth <= 600;
-            const colSpanCount = isMobile ? 6 : 7;
-            tbody.innerHTML = `<tr><td colspan="${colSpanCount}" style="text-align:center; padding:20px; color:#7a6170; font-size:14px;">곡이 없습니다.</td></tr>`;
-            document.getElementById('pagination-box').innerHTML = '';
-            return;
-        }
-
-        const startIndex = (currentPage - 1) * itemsPerPage;
-        const endIndex = Math.min(startIndex + itemsPerPage, totalItems);
-        const pageData = currentFilteredPlaylist.slice(startIndex, endIndex);
-
-        pageData.forEach((song) => {
-            const numStr = String(song.id);
-            const displayTitle = truncateTitle(song.title);
-            const isChecked = checkedSongIds.has(String(song.id)) ? 'checked' : '';
-
-            const tr = document.createElement('tr');
-            tr.id = `row-${song.id}`;
-            tr.innerHTML = `
-                <td class="col-chk"><input type="checkbox" class="song-chk" value="${song.id}" ${isChecked} onchange="updateCheckedSet()"></td>
-                <td class="col-num">${numStr}</td>
-                <td class="col-cat"><span class="badge-main">${song.mainCategory}</span></td>
-                <td class="col-title" title="${song.title}">${displayTitle}</td>
-                <td class="col-division">${song.division}</td>
-                <td class="col-views">${song.views}</td>
-                <td class="col-action">
-                    <button class="btn-play-single" onclick="playSingle('${song.id}')">듣기</button>
-                </td>`;
-            tbody.appendChild(tr);
-        });
-        renderPagination(totalItems);
-    }
-
-    function renderPagination(totalItems) {
-        const totalPages = Math.ceil(totalItems / itemsPerPage);
-        const pageBox = document.getElementById('pagination-box');
-        pageBox.innerHTML = '';
-        if (totalPages <= 1) return;
-
-        let startPage = Math.max(1, currentPage - 2);
-        let endPage = startPage + 4;
-        if (endPage > totalPages) {
-            endPage = totalPages;
-            startPage = Math.max(1, endPage - 4);
-        }
-
-        const prevBtn = document.createElement('button');
-        prevBtn.className = 'page-btn';
-        prevBtn.innerText = '◀';
-        prevBtn.disabled = (currentPage === 1);
-        prevBtn.onclick = () => { currentPage--; renderPlaylist(); };
-        pageBox.appendChild(prevBtn);
-
-        for (let i = startPage; i <= endPage; i++) {
-            const numBtn = document.createElement('button');
-            numBtn.className = `page-btn ${i === currentPage ? 'active' : ''}`;
-            numBtn.innerText = i;
-            numBtn.onclick = () => { currentPage = i; renderPlaylist(); };
-            pageBox.appendChild(numBtn);
-        }
-
-        const nextBtn = document.createElement('button');
-        nextBtn.className = 'page-btn';
-        nextBtn.innerText = '▶';
-        nextBtn.disabled = (currentPage === totalPages);
-        nextBtn.onclick = () => { currentPage++; renderPlaylist(); };
-        pageBox.appendChild(nextBtn);
-    }
-
-    function toggleSelectAll() {
-        const chks = document.querySelectorAll('.song-chk');
-        const mainChk = document.getElementById('chk-all');
-        let shouldSelectAll = false;
-        chks.forEach(chk => { if (!chk.checked) shouldSelectAll = true; });
-        if (mainChk) mainChk.checked = shouldSelectAll;
-        chks.forEach(chk => {
-            chk.checked = shouldSelectAll;
-            if (shouldSelectAll) checkedSongIds.add(String(chk.value));
-            else checkedSongIds.delete(String(chk.value));
-        });
-    }
-
-    function toggleHeaderCheckbox() {
-        const mainChk = document.getElementById('chk-all');
-        const chks = document.querySelectorAll('.song-chk');
-        const isChecked = mainChk.checked;
-        chks.forEach(chk => {
-            chk.checked = isChecked;
-            if (isChecked) checkedSongIds.add(String(chk.value));
-            else checkedSongIds.delete(String(chk.value));
-        });
-    }
-
-    function playSingle(id) {
-        const songIndex = currentFilteredPlaylist.findIndex(s => String(s.id) === String(id));
-        if (songIndex !== -1) {
-            playlistQueue = currentFilteredPlaylist.slice(songIndex);
-            currentQueueIndex = 0;
-            startPlayback();
-        }
-    }
-
-    function playSelected() {
-        updateCheckedSet();
-        if (checkedSongIds.size === 0) { alert('재생할 곡을 선택해 주세요.'); return; }
-        playlistQueue = [];
-        masterPlaylist.forEach(song => {
-            if (checkedSongIds.has(String(song.id))) playlistQueue.push(song);
-        });
-        currentQueueIndex = 0;
-        startPlayback();
-    }
-
-    function toggleLoopMode() {
-        const btn = document.getElementById('btn-loop-toggle');
-        if (loopMode === 'ALL') {
-            loopMode = 'ONE';
-            btn.innerText = "🔂 한곡반복";
-        } else {
-            loopMode = 'ALL';
-            btn.innerText = "🔁 전체반복";
-        }
-    }
-
-    function startPlayback() {
-        if (playlistQueue.length === 0 || currentQueueIndex >= playlistQueue.length) return;
-        const song = playlistQueue[currentQueueIndex];
-
-        if (typeof window.incrementSongView === 'function') {
-            window.incrementSongView(song.id, song.defaultViews);
-        }
-
-        document.querySelectorAll('tr').forEach(r => r.classList.remove('active-row'));
-        const activeRow = document.getElementById('row-' + song.id);
-        if (activeRow) activeRow.classList.add('active-row');
-
-        const titleText = (loopMode === 'ONE') 
-            ? `🔂 [1곡 무한반복] ${song.title}`
-            : `▶️ [재생 중 ${currentQueueIndex + 1}/${playlistQueue.length}] ${song.title}`;
-
-        nowPlayingTitle.innerText = titleText;
-        document.title = `${song.title} - 수하모`;
-
-        audioPlayer.pause();
-        audioPlayer.src = song.src;
-        audioPlayer.load();
-
-        const playPromise = audioPlayer.play();
-        if (playPromise !== undefined) {
-            playPromise.then(() => {
-                nowPlayingTitle.classList.add('playing');
-                if ('mediaSession' in navigator) {
-                    navigator.mediaSession.metadata = new MediaMetadata({
-                        title: song.title,
-                        artist: `수하모 명연주실`,
-                        album: "명인 명연주 모음실",
-                        artwork: [{ src: 'https://raw.githubusercontent.com/1472pr-ship-it/music/main/icon.png', sizes: '512x512', type: 'image/png' }]
-                    });
-                }
-            }).catch(error => {
-                console.warn("자동 재생 대기 중:", error);
-                setTimeout(() => {
-                    audioPlayer.play().catch(() => {});
-                }, 300);
-            });
-        }
-    }
-
-    audioPlayer.onended = function() {
-        if (loopMode === 'ONE') {
-            startPlayback();
-        } else {
-            currentQueueIndex++;
-            if (currentQueueIndex >= playlistQueue.length) currentQueueIndex = 0; 
-            startPlayback();
-        }
-    };
-
-    audioPlayer.onerror = function() {
-        setTimeout(() => {
-            if (playlistQueue.length > 0) startPlayback();
-        }, 1000);
-    };
-</script>
-</body>
-</html>
