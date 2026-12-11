@@ -643,3 +643,245 @@
         currentPage = 1;
         applyFilters();
     }
+
+    function setMoodCategory(moodName, btn) {
+        if (window.location.search.includes('n=')) {
+            window.history.replaceState({}, '', window.location.pathname);
+        }
+        document.querySelectorAll('.btn-sub').forEach(b => b.classList.remove('active'));
+        if (btn) btn.classList.add('active');
+        currentMoodFilter = moodName;
+        currentPage = 1;
+        applyFilters();
+    }
+
+    function applyFilters() {
+        const chkAll = document.getElementById('chk-all');
+        if (chkAll) chkAll.checked = false;
+
+        const currentParams = new URLSearchParams(window.location.search);
+        const activeSongNo = currentParams.get('n');
+        const searchQuery = document.getElementById('search-input').value.trim().toLowerCase();
+        const divVal = document.getElementById('div-select').value;
+        const sortVal = document.getElementById('sort-select').value;
+
+        currentFilteredPlaylist = masterPlaylist.filter(song => {
+            // URL에 ?n=번호가 지정된 상태이고 검색어를 따로 입력하지 않았으면 해당 번호 곡만 표시
+            if (activeSongNo && !searchQuery) {
+                return String(song.id) === String(activeSongNo);
+            }
+            const matchMain = (currentMainFilter === '전체') || (song.mainCategory === currentMainFilter);
+            const matchMood = (currentMoodFilter === '전체') || (song.mood === currentMoodFilter);
+            const matchDiv = (divVal === '전체') || (song.division === divVal);
+            const matchSearch = song.title.toLowerCase().includes(searchQuery) || song.division.toLowerCase().includes(searchQuery);
+            return matchMain && matchMood && matchDiv && matchSearch;
+        });
+
+        currentFilteredPlaylist.sort((a, b) => {
+            if (sortVal === 'latest') return Number(b.id) - Number(a.id);
+            if (sortVal === 'name') return a.title.localeCompare(b.title, 'ko');
+            if (sortVal === 'views') return b.views - a.views;
+        });
+        renderPlaylist();
+    }
+
+    let checkedSongIds = new Set();
+    function updateCheckedSet() {
+        document.querySelectorAll('.song-chk').forEach(chk => {
+            const val = chk.value;
+            if (chk.checked) checkedSongIds.add(val);
+            else checkedSongIds.delete(val);
+        });
+    }
+
+    function renderPlaylist() {
+        updateCheckedSet();
+        const tbody = document.getElementById('playlist-body');
+        tbody.innerHTML = '';
+        const totalItems = currentFilteredPlaylist.length;
+        document.getElementById('total-count').innerText = `총 ${totalItems}곡`;
+
+        if (totalItems === 0) {
+            const isMobile = window.innerWidth <= 600;
+            const colSpanCount = isMobile ? 6 : 7;
+            tbody.innerHTML = `<tr><td colspan="${colSpanCount}" style="text-align:center; padding:20px; color:#7a6170; font-size:14px;">곡이 없습니다.</td></tr>`;
+            document.getElementById('pagination-box').innerHTML = '';
+            return;
+        }
+
+        const startIndex = (currentPage - 1) * itemsPerPage;
+        const endIndex = Math.min(startIndex + itemsPerPage, totalItems);
+        const pageData = currentFilteredPlaylist.slice(startIndex, endIndex);
+
+        pageData.forEach((song) => {
+            const numStr = String(song.id);
+            const displayTitle = truncateTitle(song.title);
+            const isChecked = checkedSongIds.has(String(song.id)) ? 'checked' : '';
+
+            const tr = document.createElement('tr');
+            tr.id = `row-${song.id}`;
+            tr.innerHTML = `
+                <td class="col-chk"><input type="checkbox" class="song-chk" value="${song.id}" ${isChecked} onchange="updateCheckedSet()"></td>
+                <td class="col-num">${numStr}</td>
+                <td class="col-cat"><span class="badge-main">${song.mainCategory}</span></td>
+                <td class="col-title" title="${song.title}">${displayTitle}</td>
+                <td class="col-division">${song.division}</td>
+                <td class="col-views">${song.views}</td>
+                <td class="col-action">
+                    <button class="btn-play-single" onclick="playSingle('${song.id}')">듣기</button>
+                </td>`;
+            tbody.appendChild(tr);
+        });
+        renderPagination(totalItems);
+    }
+
+    function renderPagination(totalItems) {
+        const totalPages = Math.ceil(totalItems / itemsPerPage);
+        const pageBox = document.getElementById('pagination-box');
+        pageBox.innerHTML = '';
+        if (totalPages <= 1) return;
+
+        let startPage = Math.max(1, currentPage - 2);
+        let endPage = startPage + 4;
+        if (endPage > totalPages) {
+            endPage = totalPages;
+            startPage = Math.max(1, endPage - 4);
+        }
+
+        const prevBtn = document.createElement('button');
+        prevBtn.className = 'page-btn';
+        prevBtn.innerText = '◀';
+        prevBtn.disabled = (currentPage === 1);
+        prevBtn.onclick = () => { currentPage--; renderPlaylist(); };
+        pageBox.appendChild(prevBtn);
+
+        for (let i = startPage; i <= endPage; i++) {
+            const numBtn = document.createElement('button');
+            numBtn.className = `page-btn ${i === currentPage ? 'active' : ''}`;
+            numBtn.innerText = i;
+            numBtn.onclick = () => { currentPage = i; renderPlaylist(); };
+            pageBox.appendChild(numBtn);
+        }
+
+        const nextBtn = document.createElement('button');
+        nextBtn.className = 'page-btn';
+        nextBtn.innerText = '▶';
+        nextBtn.disabled = (currentPage === totalPages);
+        nextBtn.onclick = () => { currentPage++; renderPlaylist(); };
+        pageBox.appendChild(nextBtn);
+    }
+
+    function toggleSelectAll() {
+        const chks = document.querySelectorAll('.song-chk');
+        const mainChk = document.getElementById('chk-all');
+        let shouldSelectAll = false;
+        chks.forEach(chk => { if (!chk.checked) shouldSelectAll = true; });
+        if (mainChk) mainChk.checked = shouldSelectAll;
+        chks.forEach(chk => {
+            chk.checked = shouldSelectAll;
+            if (shouldSelectAll) checkedSongIds.add(String(chk.value));
+            else checkedSongIds.delete(String(chk.value));
+        });
+    }
+
+    function toggleHeaderCheckbox() {
+        const mainChk = document.getElementById('chk-all');
+        const chks = document.querySelectorAll('.song-chk');
+        const isChecked = mainChk.checked;
+        chks.forEach(chk => {
+            chk.checked = isChecked;
+            if (isChecked) checkedSongIds.add(String(chk.value));
+            else checkedSongIds.delete(String(chk.value));
+        });
+    }
+
+    function playSingle(id) {
+        const songIndex = currentFilteredPlaylist.findIndex(s => String(s.id) === String(id));
+        if (songIndex !== -1) {
+            playlistQueue = currentFilteredPlaylist.slice(songIndex);
+            currentQueueIndex = 0;
+            startPlayback();
+        }
+    }
+
+    function playSelected() {
+        updateCheckedSet();
+        if (checkedSongIds.size === 0) { alert('재생할 곡을 선택해 주세요.'); return; }
+        playlistQueue = [];
+        masterPlaylist.forEach(song => {
+            if (checkedSongIds.has(String(song.id))) playlistQueue.push(song);
+        });
+        currentQueueIndex = 0;
+        startPlayback();
+    }
+
+    function toggleLoopMode() {
+        const btn = document.getElementById('btn-loop-toggle');
+        if (loopMode === 'ALL') {
+            loopMode = 'ONE';
+            btn.innerText = "🔂 한곡반복";
+        } else {
+            loopMode = 'ALL';
+            btn.innerText = "🔁 전체반복";
+        }
+    }
+
+    function startPlayback() {
+        if (playlistQueue.length === 0 || currentQueueIndex >= playlistQueue.length) return;
+        const song = playlistQueue[currentQueueIndex];
+
+        if (typeof window.incrementSongView === 'function') {
+            window.incrementSongView(song.id, song.defaultViews);
+        }
+
+        document.querySelectorAll('tr').forEach(r => r.classList.remove('active-row'));
+        const activeRow = document.getElementById('row-' + song.id);
+        if (activeRow) activeRow.classList.add('active-row');
+
+        const titleText = (loopMode === 'ONE') 
+            ? `🔂 [1곡 무한반복] ${song.title}`
+            : `▶️ [재생 중 ${currentQueueIndex + 1}/${playlistQueue.length}] ${song.title}`;
+
+        nowPlayingTitle.innerText = titleText;
+        document.title = `${song.title} - 수하모`;
+
+        audioPlayer.pause();
+        audioPlayer.src = song.src;
+        audioPlayer.load();
+
+        const playPromise = audioPlayer.play();
+        if (playPromise !== undefined) {
+            playPromise.then(() => {
+                nowPlayingTitle.classList.add('playing');
+                if ('mediaSession' in navigator) {
+                    navigator.mediaSession.metadata = new MediaMetadata({
+                        title: song.title,
+                        artist: `수하모 명연주실`,
+                        album: "명인 명연주 모음실",
+                        artwork: [{ src: 'https://suhamo.com/icon.png', sizes: '512x512', type: 'image/png' }]
+                    });
+                }
+            }).catch(error => {
+                console.warn("자동 재생 대기 중:", error);
+            });
+        }
+    }
+
+    audioPlayer.onended = function() {
+        if (loopMode === 'ONE') {
+            startPlayback();
+        } else {
+            currentQueueIndex++;
+            if (currentQueueIndex >= playlistQueue.length) currentQueueIndex = 0; 
+            startPlayback();
+        }
+    };
+
+    audioPlayer.onerror = function() {
+        setTimeout(() => {
+            if (playlistQueue.length > 0) startPlayback();
+        }, 1000);
+    };
+</script>
+</body>
+</html>
